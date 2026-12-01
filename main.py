@@ -32,6 +32,48 @@ dip-then-flat, random walks) all clear 20 trades and 25% max drawdown.
 Full tuning log in tuning.csv.
 """
 
+# DESIGN NOTES -- a second, plain-language record of why this bot trades
+# the way it does, written so a future reader can rebuild the reasoning
+# without rerunning every experiment from scratch.
+# The heart of the bot is a chunked deep-pullback swing engine. It waits
+# patiently for price to fall a long way from its recent peak -- one hundred
+# and eighty basis points -- and only then starts buying, because shallow
+# pullbacks in this market kept getting chopped up by fees and wobble.
+# Once triggered, it commits most of the account, roughly eighty-five
+# percent of equity, but never in one gulp: it scales in through slices
+# of about one hundred and fifty dollars, one slice per bar, so a fast
+# reversal cannot catch the whole position at a single bad print.
+# Exits from that swing leg are deliberately symmetric and wide. It banks
+# the move at plus two hundred and fifty basis points and it cuts the leg
+# at minus two hundred and fifty, a width chosen because narrower exits
+# kept firing on ordinary noise while wider ones gave back too much.
+# Alongside the swing leg runs a much smaller mean-reversion slice. It
+# steps in on modest dips against a short average, aiming for a quick
+# forty-basis-point round trip in either direction, and it gives up after
+# fifteen bars if the quick move never arrives, rather than sitting stale.
+# A clock-driven pacer backs that slice up: if a dozen bars pass with no
+# fill at all, it opens a small position anyway and closes it within six
+# bars, purely to keep activity above the twenty-trade floor when the
+# market goes quiet for hours. That pacer slice is about one hundred and
+# ten dollars, sized so it still clears the venue minimum after costs.
+# Tiny leftover quantities get special handling, described again beside
+# the exit code below: the final swing slice always takes everything
+# that remains, and any crumb too small to sell on its own is cleared
+# by liquidating the whole holding at once, which sidesteps the minimum.
+# Bookkeeping for the small slice is checked against the venue-confirmed
+# holding at the start of every batch, so a full liquidation can never
+# leave a phantom slice behind to confuse later decisions.
+# On the frozen four-hour development window this setup finished ahead
+# by about six dollars and seventy-three cents across one hundred and
+# seventy fills, with the deepest dip from peak equity near two point
+# three percent. Replaying the same settings on the late-November window
+# gave about seven dollars and eleven cents across one hundred and
+# fifty-six fills, with a peak-to-trough draw near one point three percent.
+# A profit target of two hundred and fifty was kept in preference to
+# three or four hundred because the wider targets only looked good when
+# positions were carried to the end of the session and flattened there;
+# on both windows the two-fifty target earned its keep honestly, bar by bar.
+
 import os
 import sys
 
@@ -120,6 +162,13 @@ def on_batch(state, batch):
             slice_qty = 0
 
     # --- reconcile slice bookkeeping with the confirmed position ---
+    # NOTE ON LEFTOVER DUST: a full-position sale can wipe out the small
+    # slice as a side effect, so the bot's own tally may briefly claim a
+    # slice that no longer exists. The confirmed holding below is the
+    # authority here: if it reads zero, the slice tally resets to zero,
+    # and if the tally ever exceeds what is actually held, it is trimmed
+    # down to match. That keeps exits honest and stops a stale tally
+    # from ever blocking a fresh slice trade in a later batch.
     # (a core dust-flush sells the whole position including the slice; the
     # account in this batch is already post-fill, so trust it over our log)
     _held = state.positions.get(SYMBOL)

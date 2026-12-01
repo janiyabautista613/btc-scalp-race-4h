@@ -1,2 +1,33 @@
+# Byte-compiled Python artefacts and caches
 __pycache__/
-*.pyc
+*.py[cod]
+*$py.class
+*.so
+
+# Virtual environments and local tooling state
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Distribution and packaging leftovers
+build/
+dist/
+*.egg-info/
+*.egg
+
+# Editor and operating-system clutter
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# Local secrets and run outputs that must never be committed
+.env
+*.log
+out/
+tmp/
